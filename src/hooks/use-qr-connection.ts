@@ -25,6 +25,7 @@ export function useQrConnection(
   const [pollErrors, setPollErrors] = useState(0)
   const [rawState, setRawState] = useState<string | null>(existingInstance?.status || null)
   const [connectingSince, setConnectingSince] = useState<number | null>(null)
+  const [connectionError, setConnectionError] = useState<string | null>(null)
 
   const wasConnected = useRef(existingInstance?.status === 'connected')
 
@@ -87,7 +88,7 @@ export function useQrConnection(
         } catch (error) {
           // ignore or handle lightly
         }
-      }, 5000)
+      }, 3000)
     }
     return () => {
       if (interval) clearInterval(interval)
@@ -97,6 +98,7 @@ export function useQrConnection(
   const generateQrCode = useCallback(async () => {
     setIsGenerating(true)
     setPollErrors(0)
+    setConnectionError(null)
     try {
       const res = await criarInstancia(existingInstance?.instance_name)
       setInstanceName(res.instanceName)
@@ -117,6 +119,7 @@ export function useQrConnection(
       }
 
       const errMsg = getErrorMessage(e)
+      setConnectionError(errMsg || 'Não foi possível gerar o QR Code.')
 
       toast({
         title: 'Falha na conexão',
@@ -151,5 +154,6 @@ export function useQrConnection(
     connectingSince,
     generateQrCode,
     disconnect,
+    connectionError,
   }
 }

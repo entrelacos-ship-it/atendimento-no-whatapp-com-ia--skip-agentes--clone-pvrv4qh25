@@ -73,6 +73,18 @@ export default function Conversas() {
 
   const isImportingHistory = instance?.is_importing_history === true
   const [showArchived, setShowArchived] = useState(false)
+
+  const {
+    qrCodeBase64,
+    isGenerating,
+    pollErrors,
+    rawState,
+    connectingSince,
+    generateQrCode,
+    disconnect,
+    connectionError,
+  } = useQrConnection(undefined, instance)
+
   const {
     conversations,
     loading: loadingChats,
@@ -104,16 +116,6 @@ export default function Conversas() {
     }
     return map
   }, [crmContacts])
-
-  const {
-    qrCodeBase64,
-    isGenerating,
-    pollErrors,
-    rawState,
-    connectingSince,
-    generateQrCode,
-    disconnect,
-  } = useQrConnection(undefined, instance)
 
   // Rastreia se rawState passou por 'qrcode' nesta sessão.
   const hadQrcodeStateRef = useRef(false)
@@ -412,6 +414,7 @@ export default function Conversas() {
         pollErrors={pollErrors}
         rawState={rawState}
         onRetry={generateQrCode}
+        errorMessage={connectionError}
       />
     )
   }
