@@ -52,10 +52,25 @@ import { useAuth } from '@/hooks/use-auth'
 import { useCurrentAccount } from '@/hooks/use-current-account'
 import { useHistorySync } from '@/hooks/use-history-sync'
 import { useCrmContatos } from '@/hooks/use-crm'
+import { useRealtime } from '@/hooks/use-realtime'
 
 export default function Conversas() {
   const isMobile = useIsMobile()
-  const { instance, loading: loadingInstance } = useInstanciaAtiva()
+  const { instance: initialInstance, loading: loadingInstance } = useInstanciaAtiva()
+  const [realtimeInstance, setRealtimeInstance] = useState<any>(null)
+
+  const instance = realtimeInstance || initialInstance
+
+  useRealtime(
+    'whatsapp_instances',
+    (e) => {
+      if (e.action === 'update' && initialInstance && e.record.id === initialInstance.id) {
+        setRealtimeInstance(e.record)
+      }
+    },
+    !!initialInstance,
+  )
+
   const isImportingHistory = instance?.is_importing_history === true
   const [showArchived, setShowArchived] = useState(false)
   const {

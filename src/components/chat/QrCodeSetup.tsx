@@ -45,9 +45,7 @@ export function QrCodeSetup({ isGenerating, qrCodeBase64, pollErrors, onRetry }:
           ) : (
             <div className="flex flex-col items-center justify-center space-y-4">
               <Loader2 className="w-10 h-10 animate-spin text-primary" />
-              <p className="text-sm font-medium text-primary animate-pulse">
-                Aguardando QR Code...
-              </p>
+              <p className="text-sm font-medium text-primary animate-pulse">Gerando QR Code...</p>
             </div>
           )}
         </div>

@@ -27,7 +27,6 @@ routerAdd(
     }
 
     // Período de sincronização inicial em dias.
-    // 0 = importar tudo. Default = 7. Aceita 1, 7, 30, 90 e 0.
     const allowedPeriods = [0, 1, 7, 30, 90]
     let syncPeriodDays = 7
     if (
@@ -52,7 +51,28 @@ routerAdd(
       'Content-Type': 'application/json',
     }
 
-    let qrcodeBase64 = ''
+    // Tenta limpar a instância antiga na Evolution API se estiver desconectada
+    if (
+      record &&
+      (record.getString('status') === 'disconnected' || record.getString('status') === 'closed')
+    ) {
+      try {
+        $http.send({
+          url: apiUrl + '/instance/logout/' + instanceName,
+          method: 'DELETE',
+          headers,
+          timeout: 5,
+        })
+      } catch (_) {}
+      try {
+        $http.send({
+          url: apiUrl + '/instance/delete/' + instanceName,
+          method: 'DELETE',
+          headers,
+          timeout: 5,
+        })
+      } catch (_) {}
+    }
 
     let webhookUrl = $secrets.get('PB_WEBHOOK_URL') || ''
     if (!webhookUrl) {
@@ -108,62 +128,61 @@ routerAdd(
       timeout: 15,
     })
 
-    let needsFallback = false
+    // Se já existe na Evolution API, faz o fallback para o connect
+    if (
+      res.statusCode === 400 &&
+      res.json &&
+      res.json.message &&
+      typeof res.json.message === 'string' &&
+      res.json.message.includes('already exists')
+    ) {
+      res = $http.send({
+        url: apiUrl + '/instance/connect/' + instanceName,
+        method: 'GET',
+        headers: headers,
+        timeout: 15,
+      })
+    }
+
     let instanceId = ''
     let instanceHash = ''
+    let qrcodeBase64 = ''
+    let state = 'qrcode'
 
-    if (res.statusCode === 200 || res.statusCode === 201) {
+    if (res.statusCode >= 200 && res.statusCode < 300) {
       if (res.json && res.json.instance && res.json.instance.instanceId) {
         instanceId = res.json.instance.instanceId
+      } else if (res.json && res.json.instanceId) {
+        instanceId = res.json.instanceId
       }
+
       if (res.json && res.json.hash) {
         instanceHash = res.json.hash
+      }
+
+      const instanceState =
+        (res.json && res.json.instance && res.json.instance.state) ||
+        (res.json && res.json.state) ||
+        ''
+      if (instanceState === 'open' || instanceState === 'connected') {
+        state = 'connected'
       }
 
       if (res.json && res.json.qrcode && res.json.qrcode.base64) {
         qrcodeBase64 = res.json.qrcode.base64
       } else if (res.json && res.json.base64) {
         qrcodeBase64 = res.json.base64
-      } else {
-        needsFallback = true
       }
     } else {
-      needsFallback = true
-    }
-
-    if (needsFallback) {
-      let connectRes = $http.send({
-        url: apiUrl + '/instance/connect/' + instanceName,
-        method: 'GET',
-        headers: headers,
-        timeout: 15,
-      })
-
-      if (connectRes.statusCode === 200) {
-        if (connectRes.json && connectRes.json.instance && connectRes.json.instance.instanceId) {
-          instanceId = connectRes.json.instance.instanceId
-        }
-        if (connectRes.json && connectRes.json.hash) {
-          instanceHash = connectRes.json.hash
-        }
-
-        if (connectRes.json && connectRes.json.base64) {
-          qrcodeBase64 = connectRes.json.base64
-        }
-      } else {
-        $app.logger().error('Erro Evolution Connect', 'status', connectRes.statusCode)
-        return e.badRequestError(
-          'Erro ao conectar com o servidor de mensagens. Tente novamente em instantes. (Status ' +
-            connectRes.statusCode +
-            ')',
-        )
+      let errorMsg = 'Erro ao conectar com o servidor de mensagens.'
+      if (res.json && res.json.message) {
+        errorMsg =
+          typeof res.json.message === 'string' ? res.json.message : JSON.stringify(res.json.message)
+      } else if (res.json && res.json.error) {
+        errorMsg =
+          typeof res.json.error === 'string' ? res.json.error : JSON.stringify(res.json.error)
       }
-    }
-
-    if (!qrcodeBase64) {
-      return e.badRequestError(
-        'QR Code não retornado pela Evolution API. Verifique a saúde do serviço.',
-      )
+      return e.badRequestError(errorMsg)
     }
 
     if (!record) {
@@ -185,27 +204,30 @@ routerAdd(
     if (instanceId) record.set('instance_id', instanceId)
     if (instanceHash) record.set('instance_hash', instanceHash)
 
-    record.set('status', 'qrcode')
+    record.set('status', state)
     try {
       record.set('qrcode_base64', qrcodeBase64)
     } catch (_) {}
     try {
       record.set('sync_period_days', syncPeriodDays)
     } catch (_) {}
-    // Como criamos com syncFullHistory:true, marcamos que a importação será
-    // iniciada assim que o usuário parear. O webhook trackeia o progresso.
-    try {
-      record.set('is_importing_history', true)
-      record.set('import_messages_count', 0)
-      record.set('import_started_at', new Date().toISOString().replace('T', ' '))
-      record.set('import_finished_at', '')
-    } catch (_) {}
+
+    // Marca a importação se ainda não está conectado
+    if (state === 'qrcode') {
+      try {
+        record.set('is_importing_history', true)
+        record.set('import_messages_count', 0)
+        record.set('import_started_at', new Date().toISOString().replace('T', ' '))
+        record.set('import_finished_at', '')
+      } catch (_) {}
+    }
+
     $app.save(record)
 
     return e.json(200, {
       instanceName: instanceName,
       qrcodeBase64: qrcodeBase64,
-      status: 'qrcode',
+      status: state,
     })
   },
   $apis.requireAuth(),

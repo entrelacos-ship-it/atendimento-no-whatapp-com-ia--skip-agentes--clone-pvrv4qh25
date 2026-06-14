@@ -52,6 +52,7 @@ export function useQrConnection(
         setQrCodeBase64(res.qrcodeBase64)
       }
     } catch (e: any) {
+      // Se não for erro 400 que já tratamos como esperado, aumentamos erros.
       setPollErrors(5)
 
       if (e?.status === 401) {
