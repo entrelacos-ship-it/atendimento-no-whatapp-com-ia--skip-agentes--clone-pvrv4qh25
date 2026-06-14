@@ -6,6 +6,7 @@ import {
 } from '@/services/whatsapp_service'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
 
 interface ExistingInstanceLike {
   instance_name: string
@@ -51,16 +52,19 @@ export function useQrConnection(
         setQrCodeBase64(res.qrcodeBase64)
       }
     } catch (e: any) {
-      setPollErrors((prev) => prev + 1)
+      setPollErrors(5)
 
       if (e?.status === 401) {
         pb.authStore.clear()
         return
       }
 
+      const errMsg = getErrorMessage(e)
+
       toast({
-        title: 'Atenção',
-        description: 'Não foi possível gerar o QR Code. Verifique sua conexão e tente novamente.',
+        title: 'Falha na conexão',
+        description:
+          errMsg || 'Não foi possível gerar o QR Code. Verifique sua conexão e tente novamente.',
         variant: 'destructive',
       })
     } finally {

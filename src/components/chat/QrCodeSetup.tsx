@@ -51,9 +51,15 @@ export function QrCodeSetup({ isGenerating, qrCodeBase64, pollErrors, onRetry }:
             </div>
           )}
         </div>
-        <p className="text-sm text-muted-foreground text-balance">
-          Abra o WhatsApp no seu celular, acesse "Aparelhos Conectados" e aponte a câmera.
-        </p>
+        {pollErrors >= 5 ? (
+          <p className="text-sm text-destructive text-balance">
+            Não foi possível comunicar com o servidor. Verifique as configurações e tente novamente.
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground text-balance">
+            Abra o WhatsApp no seu celular, acesse "Aparelhos Conectados" e aponte a câmera.
+          </p>
+        )}
       </div>
     </div>
   )

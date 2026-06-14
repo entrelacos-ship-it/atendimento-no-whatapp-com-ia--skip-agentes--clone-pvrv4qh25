@@ -4,9 +4,26 @@ routerAdd(
   (e) => {
     const body = e.requestInfo().body || {}
     let instanceName = body.instanceName
+    let record = null
+
+    // Tentar encontrar uma instância existente do usuário se não foi passado o nome
+    if (!instanceName) {
+      try {
+        record = $app.findFirstRecordByFilter('whatsapp_instances', 'user_id = {:userId}', {
+          userId: e.auth.id,
+        })
+        instanceName = record.getString('instance_name')
+      } catch (_) {}
+    }
 
     if (!instanceName) {
       instanceName = 'wapp_' + e.auth.id + '_' + Date.now()
+    } else if (!record) {
+      try {
+        record = $app.findFirstRecordByFilter('whatsapp_instances', 'instance_name = {:name}', {
+          name: instanceName,
+        })
+      } catch (_) {}
     }
 
     // Período de sincronização inicial em dias.
@@ -25,7 +42,9 @@ routerAdd(
     const apiKey = $secrets.get('EVOLUTION_API_KEY') || ''
 
     if (!apiUrl || !apiKey) {
-      return e.internalServerError('Evolution API config missing')
+      return e.badRequestError(
+        'Evolution API config missing. Certifique-se de configurar EVOLUTION_API_URL e EVOLUTION_API_KEY.',
+      )
     }
 
     const headers = {
@@ -90,8 +109,17 @@ routerAdd(
     })
 
     let needsFallback = false
+    let instanceId = ''
+    let instanceHash = ''
 
     if (res.statusCode === 200 || res.statusCode === 201) {
+      if (res.json && res.json.instance && res.json.instance.instanceId) {
+        instanceId = res.json.instance.instanceId
+      }
+      if (res.json && res.json.hash) {
+        instanceHash = res.json.hash
+      }
+
       if (res.json && res.json.qrcode && res.json.qrcode.base64) {
         qrcodeBase64 = res.json.qrcode.base64
       } else if (res.json && res.json.base64) {
@@ -112,31 +140,33 @@ routerAdd(
       })
 
       if (connectRes.statusCode === 200) {
+        if (connectRes.json && connectRes.json.instance && connectRes.json.instance.instanceId) {
+          instanceId = connectRes.json.instance.instanceId
+        }
+        if (connectRes.json && connectRes.json.hash) {
+          instanceHash = connectRes.json.hash
+        }
+
         if (connectRes.json && connectRes.json.base64) {
           qrcodeBase64 = connectRes.json.base64
         }
       } else {
+        $app.logger().error('Erro Evolution Connect', 'status', connectRes.statusCode)
         return e.badRequestError(
-          'Erro ao conectar com o servidor de mensagens. Tente novamente em instantes.',
+          'Erro ao conectar com o servidor de mensagens. Tente novamente em instantes. (Status ' +
+            connectRes.statusCode +
+            ')',
         )
       }
     }
 
     if (!qrcodeBase64) {
-      return e.badRequestError('QR Code não retornado pela Evolution API.')
+      return e.badRequestError(
+        'QR Code não retornado pela Evolution API. Verifique a saúde do serviço.',
+      )
     }
 
-    let record
-    try {
-      record = $app.findFirstRecordByFilter(
-        'whatsapp_instances',
-        'user_id = {:userId} && instance_name = {:name}',
-        {
-          userId: e.auth.id,
-          name: instanceName,
-        },
-      )
-    } catch (_) {
+    if (!record) {
       let accountId = ''
       try {
         const member = $app.findFirstRecordByFilter('account_members', 'user_id = {:userId}', {
@@ -151,6 +181,9 @@ routerAdd(
       if (accountId) record.set('account_id', accountId)
       record.set('instance_name', instanceName)
     }
+
+    if (instanceId) record.set('instance_id', instanceId)
+    if (instanceHash) record.set('instance_hash', instanceHash)
 
     record.set('status', 'qrcode')
     try {
