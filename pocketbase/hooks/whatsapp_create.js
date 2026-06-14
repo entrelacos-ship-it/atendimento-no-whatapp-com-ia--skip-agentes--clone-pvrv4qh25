@@ -128,6 +128,16 @@ routerAdd(
       timeout: 15,
     })
 
+    function extractQr(json) {
+      if (!json) return ''
+      if (json.qrcode && json.qrcode.base64) return json.qrcode.base64
+      if (json.qrcode && json.qrcode.code && json.qrcode.code !== '200') return json.qrcode.code
+      if (json.base64) return json.base64
+      if (json.pairingCode) return json.pairingCode
+      if (json.code && json.code !== '200') return json.code
+      return ''
+    }
+
     // Se já existe na Evolution API, faz o fallback para o connect
     let isAlreadyExists = false
     if (res.statusCode >= 400) {
@@ -135,6 +145,8 @@ routerAdd(
       if (typeof msg === 'string' && msg.toLowerCase().includes('already exists')) {
         isAlreadyExists = true
       } else if (res.statusCode === 403 || res.statusCode === 409) {
+        isAlreadyExists = true
+      } else if (res.statusCode === 400 && typeof msg === 'string' && msg.includes('já existe')) {
         isAlreadyExists = true
       }
     }
@@ -148,9 +160,25 @@ routerAdd(
       })
     }
 
+    let qrcodeBase64 = extractQr(res.json)
+
+    // Fallback Connection Call: If the initial creation response does not contain QR data,
+    // the hook must immediately call GET /instance/connect/{instanceName}
+    if (!qrcodeBase64 && res.statusCode >= 200 && res.statusCode < 300 && !isAlreadyExists) {
+      const connectRes = $http.send({
+        url: apiUrl + '/instance/connect/' + instanceName,
+        method: 'GET',
+        headers: headers,
+        timeout: 15,
+      })
+      if (connectRes.statusCode >= 200 && connectRes.statusCode < 300) {
+        qrcodeBase64 = extractQr(connectRes.json)
+        res = connectRes // Usa a resposta do connect para os outros campos
+      }
+    }
+
     let instanceId = ''
     let instanceHash = ''
-    let qrcodeBase64 = ''
     let state = 'creating'
 
     if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -170,14 +198,6 @@ routerAdd(
         ''
       if (instanceState === 'open' || instanceState === 'connected') {
         state = 'connected'
-      }
-
-      if (res.json && res.json.qrcode && res.json.qrcode.base64) {
-        qrcodeBase64 = res.json.qrcode.base64
-      } else if (res.json && res.json.base64) {
-        qrcodeBase64 = res.json.base64
-      } else if (res.json && res.json.code && res.json.code !== '200') {
-        qrcodeBase64 = res.json.code
       }
 
       if (qrcodeBase64) {
@@ -235,8 +255,9 @@ routerAdd(
     $app.save(record)
 
     return e.json(200, {
+      success: true,
       instanceName: instanceName,
-      qrcodeBase64: qrcodeBase64,
+      qrCode: qrcodeBase64,
       status: state,
     })
   },

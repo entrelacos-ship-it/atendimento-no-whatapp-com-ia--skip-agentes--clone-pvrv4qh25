@@ -79,7 +79,9 @@ export default function Conversas() {
     loadingMore: loadingMoreChats,
     reload: reloadChats,
   } = useConversas(
-    instance?.status === 'connected' ? instance.instance_name : undefined,
+    instance?.status === 'connected' || rawState === 'connected'
+      ? instance?.instance_name
+      : undefined,
     isImportingHistory,
     showArchived,
   )
@@ -89,7 +91,9 @@ export default function Conversas() {
   // no CRM, o nome salvo no CRM tem prioridade sobre o nome do WhatsApp
   // (tanto na lista quanto no cabeçalho da conversa).
   const { contacts: crmContacts } = useCrmContatos(
-    instance?.status === 'connected' ? instance.instance_name : undefined,
+    instance?.status === 'connected' || rawState === 'connected'
+      ? instance?.instance_name
+      : undefined,
   )
   const crmNameByJid = React.useMemo(() => {
     const map = new Map<string, string>()
@@ -230,12 +234,15 @@ export default function Conversas() {
   }, [diagnosticResult])
 
   useEffect(() => {
-    if (!loadingInstance && (!instance || instance.status !== 'connected')) {
+    if (
+      !loadingInstance &&
+      (!instance || (instance.status !== 'connected' && rawState !== 'connected'))
+    ) {
       if (!qrCodeBase64 && !isGenerating && pollErrors === 0) {
         generateQrCode()
       }
     }
-  }, [instance, loadingInstance, qrCodeBase64, isGenerating, pollErrors, generateQrCode])
+  }, [instance, rawState, loadingInstance, qrCodeBase64, isGenerating, pollErrors, generateQrCode])
 
   const activeConversation = React.useMemo(() => {
     return conversations.find((c) => c.id === activeChatId) || null
@@ -244,7 +251,9 @@ export default function Conversas() {
   useHistorySync(activeConversation)
 
   const { messages: rawMessages = [] } = useMensagens(
-    instance?.status === 'connected' ? instance.instance_name : undefined,
+    instance?.status === 'connected' || rawState === 'connected'
+      ? instance?.instance_name
+      : undefined,
     activeConversation?.remote_jid,
     isImportingHistory,
   )
@@ -368,7 +377,7 @@ export default function Conversas() {
     )
   }
 
-  const isConnected = instance?.status === 'connected'
+  const isConnected = instance?.status === 'connected' || rawState === 'connected'
 
   // isConnecting só é verdadeiro se rawState JÁ passou por 'qrcode' nesta
   // sessão — garante que o boot noise da Evolution não oculte a tela de QR prematuramente.

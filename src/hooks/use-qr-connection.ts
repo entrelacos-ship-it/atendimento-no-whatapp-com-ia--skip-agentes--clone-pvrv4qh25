@@ -67,13 +67,42 @@ export function useQrConnection(
     onConnected,
   ])
 
+  // Polling Mechanism fallback
+  useEffect(() => {
+    let interval: any
+    if (instanceName && rawState !== 'connected' && rawState !== 'disconnected') {
+      interval = setInterval(async () => {
+        try {
+          const record = await pb
+            .collection('whatsapp_instances')
+            .getFirstListItem(`instance_name="${instanceName}"`)
+          if (record) {
+            if (record.status && record.status !== rawState) {
+              setRawState(record.status)
+            }
+            if (record.qrcode_base64 && record.qrcode_base64 !== qrCodeBase64) {
+              setQrCodeBase64(record.qrcode_base64)
+            }
+          }
+        } catch (error) {
+          // ignore or handle lightly
+        }
+      }, 5000)
+    }
+    return () => {
+      if (interval) clearInterval(interval)
+    }
+  }, [instanceName, rawState, qrCodeBase64])
+
   const generateQrCode = useCallback(async () => {
     setIsGenerating(true)
     setPollErrors(0)
     try {
       const res = await criarInstancia(existingInstance?.instance_name)
       setInstanceName(res.instanceName)
-      if (res.qrcodeBase64) {
+      if (res.qrCode) {
+        setQrCodeBase64(res.qrCode)
+      } else if (res.qrcodeBase64) {
         setQrCodeBase64(res.qrcodeBase64)
       }
       if (res.status) {
