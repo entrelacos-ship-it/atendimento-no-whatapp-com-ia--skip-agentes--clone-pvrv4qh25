@@ -1,9 +1,5 @@
-import { useState, useEffect, useCallback } from 'react'
-import {
-  criarInstancia,
-  consultarStatusInstancia,
-  desconectarInstancia,
-} from '@/services/whatsapp_service'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { criarInstancia, desconectarInstancia } from '@/services/whatsapp_service'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
@@ -27,20 +23,49 @@ export function useQrConnection(
   )
   const [isGenerating, setIsGenerating] = useState(false)
   const [pollErrors, setPollErrors] = useState(0)
-  const [rawState, setRawState] = useState<string | null>(null)
+  const [rawState, setRawState] = useState<string | null>(existingInstance?.status || null)
   const [connectingSince, setConnectingSince] = useState<number | null>(null)
+
+  const wasConnected = useRef(existingInstance?.status === 'connected')
 
   useEffect(() => {
     if (existingInstance?.instance_name) {
       setInstanceName(existingInstance.instance_name)
-      if (existingInstance.qrcode_base64) {
-        setQrCodeBase64(existingInstance.qrcode_base64)
-      }
-      if (existingInstance.status === 'connected') {
-        setQrCodeBase64(null)
+    }
+
+    if (existingInstance?.status) {
+      setRawState(existingInstance.status)
+      if (existingInstance.status === 'connecting' || existingInstance.status === 'creating') {
+        setConnectingSince((prev) => prev || Date.now())
+      } else {
+        setConnectingSince(null)
       }
     }
-  }, [existingInstance?.instance_name, existingInstance?.qrcode_base64, existingInstance?.status])
+
+    if (existingInstance?.status === 'qrcode' && existingInstance.qrcode_base64) {
+      setQrCodeBase64(existingInstance.qrcode_base64)
+      setPollErrors(0)
+    } else if (existingInstance?.status === 'connected') {
+      setQrCodeBase64(null)
+      setPollErrors(0)
+      if (!wasConnected.current) {
+        toast({
+          title: 'WhatsApp conectado com sucesso!',
+          className: 'bg-green-50 text-green-900 border-green-200',
+        })
+        if (onConnected) onConnected()
+        wasConnected.current = true
+      }
+    } else if (existingInstance?.status === 'disconnected') {
+      wasConnected.current = false
+    }
+  }, [
+    existingInstance?.instance_name,
+    existingInstance?.qrcode_base64,
+    existingInstance?.status,
+    toast,
+    onConnected,
+  ])
 
   const generateQrCode = useCallback(async () => {
     setIsGenerating(true)
@@ -51,8 +76,10 @@ export function useQrConnection(
       if (res.qrcodeBase64) {
         setQrCodeBase64(res.qrcodeBase64)
       }
+      if (res.status) {
+        setRawState(res.status)
+      }
     } catch (e: any) {
-      // Se não for erro 400 que já tratamos como esperado, aumentamos erros.
       setPollErrors(5)
 
       if (e?.status === 401) {
@@ -80,54 +107,11 @@ export function useQrConnection(
       setQrCodeBase64(null)
       setRawState(null)
       setConnectingSince(null)
+      wasConnected.current = false
     } catch (e) {
       console.error(e)
     }
   }, [])
-
-  useEffect(() => {
-    let interval: any
-    if (instanceName && pollErrors < 5) {
-      interval = setInterval(async () => {
-        try {
-          const res = await consultarStatusInstancia(instanceName)
-          if (res.state) {
-            setRawState(res.state)
-            if (res.state === 'connecting') {
-              setConnectingSince((prev) => prev || Date.now())
-            } else {
-              setConnectingSince(null)
-            }
-          }
-          if (res.status === 'connected') {
-            clearInterval(interval)
-            setQrCodeBase64(null)
-            toast({
-              title: 'WhatsApp conectado com sucesso!',
-              className: 'bg-green-50 text-green-900 border-green-200',
-            })
-            if (onConnected) onConnected()
-          } else if (res.status === 'qrcode' && res.qrcodeBase64) {
-            setQrCodeBase64(res.qrcodeBase64)
-            setPollErrors(0)
-          }
-        } catch (e) {
-          setPollErrors((prev) => prev + 1)
-        }
-      }, 3000)
-    }
-    return () => clearInterval(interval)
-  }, [instanceName, pollErrors, toast, onConnected])
-
-  useEffect(() => {
-    if (pollErrors === 5) {
-      toast({
-        title: 'Atenção',
-        description: 'Estamos com instabilidade na conexão. Recarregue a página.',
-        variant: 'destructive',
-      })
-    }
-  }, [pollErrors, toast])
 
   return {
     instanceName,

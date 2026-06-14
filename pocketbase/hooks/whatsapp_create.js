@@ -129,13 +129,17 @@ routerAdd(
     })
 
     // Se já existe na Evolution API, faz o fallback para o connect
-    if (
-      res.statusCode === 400 &&
-      res.json &&
-      res.json.message &&
-      typeof res.json.message === 'string' &&
-      res.json.message.includes('already exists')
-    ) {
+    let isAlreadyExists = false
+    if (res.statusCode >= 400) {
+      const msg = res.json?.message || res.json?.error || ''
+      if (typeof msg === 'string' && msg.toLowerCase().includes('already exists')) {
+        isAlreadyExists = true
+      } else if (res.statusCode === 403 || res.statusCode === 409) {
+        isAlreadyExists = true
+      }
+    }
+
+    if (isAlreadyExists) {
       res = $http.send({
         url: apiUrl + '/instance/connect/' + instanceName,
         method: 'GET',
@@ -147,7 +151,7 @@ routerAdd(
     let instanceId = ''
     let instanceHash = ''
     let qrcodeBase64 = ''
-    let state = 'qrcode'
+    let state = 'creating'
 
     if (res.statusCode >= 200 && res.statusCode < 300) {
       if (res.json && res.json.instance && res.json.instance.instanceId) {
@@ -172,9 +176,15 @@ routerAdd(
         qrcodeBase64 = res.json.qrcode.base64
       } else if (res.json && res.json.base64) {
         qrcodeBase64 = res.json.base64
+      } else if (res.json && res.json.code && res.json.code !== '200') {
+        qrcodeBase64 = res.json.code
+      }
+
+      if (qrcodeBase64) {
+        state = 'qrcode'
       }
     } else {
-      let errorMsg = 'Erro ao conectar com o servidor de mensagens.'
+      let errorMsg = 'Erro ao comunicar com o servidor. Verifique se a instância já existe.'
       if (res.json && res.json.message) {
         errorMsg =
           typeof res.json.message === 'string' ? res.json.message : JSON.stringify(res.json.message)

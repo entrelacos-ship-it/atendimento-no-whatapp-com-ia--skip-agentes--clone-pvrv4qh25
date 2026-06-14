@@ -112,14 +112,11 @@ export default function Conversas() {
   } = useQrConnection(undefined, instance)
 
   // Rastreia se rawState passou por 'qrcode' nesta sessão.
-  // Usado para distinguir "boot noise" da Evolution API (que retorna
-  // state='connecting' antes do QR estar pronto) de um "connecting"
-  // legítimo pós-escaneamento.
   const hadQrcodeStateRef = useRef(false)
   useEffect(() => {
     if (rawState === 'qrcode') {
       hadQrcodeStateRef.current = true
-    } else if (rawState === null) {
+    } else if (rawState === null || rawState === 'disconnected') {
       // Reset ao desconectar totalmente
       hadQrcodeStateRef.current = false
     }
@@ -374,9 +371,10 @@ export default function Conversas() {
   const isConnected = instance?.status === 'connected'
 
   // isConnecting só é verdadeiro se rawState JÁ passou por 'qrcode' nesta
-  // sessão — garante que o boot noise da Evolution (state='connecting' antes
-  // do QR estar pronto) não oculte a tela de QR prematuramente.
-  const isConnecting = !isConnected && rawState === 'connecting' && hadQrcodeStateRef.current
+  // sessão — garante que o boot noise da Evolution não oculte a tela de QR prematuramente.
+  // Se 'rawState' for 'creating' (o mapeamento interno de connecting) mas já tivemos um qrcode,
+  // significa que o usuário escaneou o QR e está no processo de conexão final.
+  const isConnecting = !isConnected && rawState === 'creating' && hadQrcodeStateRef.current
 
   if (!instance || (!isConnected && !isConnecting)) {
     if (role !== 'owner') {
@@ -403,6 +401,7 @@ export default function Conversas() {
         isGenerating={isGenerating}
         qrCodeBase64={qrCodeBase64}
         pollErrors={pollErrors}
+        rawState={rawState}
         onRetry={generateQrCode}
       />
     )
