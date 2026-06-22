@@ -208,20 +208,30 @@ routerAdd(
         state = 'qrcode'
       }
     } else {
-      let errorMsg = 'Erro ao comunicar com o servidor. Verifique se a instância já existe.'
-      if (res.json && res.json.message) {
-        errorMsg = Array.isArray(res.json.message)
-          ? res.json.message.join(' ')
-          : typeof res.json.message === 'string'
-            ? res.json.message
-            : JSON.stringify(res.json.message)
-      } else if (res.json && res.json.error) {
-        errorMsg = Array.isArray(res.json.error)
-          ? res.json.error.join(' ')
-          : typeof res.json.error === 'string'
-            ? res.json.error
-            : JSON.stringify(res.json.error)
+      let rawMsg = res.json?.message || res.json?.error || ''
+      let errorMsg = Array.isArray(rawMsg)
+        ? rawMsg.join(' ')
+        : typeof rawMsg === 'string'
+          ? rawMsg
+          : JSON.stringify(rawMsg)
+
+      const isAlreadyExistsErr =
+        errorMsg.toLowerCase().includes('already exists') ||
+        errorMsg.toLowerCase().includes('já existe')
+
+      if (isAlreadyExistsErr && record) {
+        return e.json(200, {
+          success: true,
+          instanceName: record.getString('instance_name'),
+          qrCode: record.getString('qrcode_base64'),
+          status: record.getString('status'),
+        })
       }
+
+      if (!errorMsg) {
+        errorMsg = 'Erro ao comunicar com o servidor. Verifique se a instância já existe.'
+      }
+
       return e.badRequestError(errorMsg)
     }
 

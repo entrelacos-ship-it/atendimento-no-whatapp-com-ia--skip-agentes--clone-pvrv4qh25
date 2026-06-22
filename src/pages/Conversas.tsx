@@ -12,7 +12,6 @@ import { QrCodeSetup } from '@/components/chat/QrCodeSetup'
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
   MessageSquare,
-  QrCode,
   Loader2,
   Copy,
   CheckCircle2,
@@ -56,30 +55,30 @@ import pb from '@/lib/pocketbase/client'
 
 export default function Conversas() {
   const isMobile = useIsMobile()
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { signOut } = useAuth()
+  const { role } = useCurrentAccount()
+
   const { instance: initialInstance, loading: loadingInstance } = useInstanciaAtiva()
   const [realtimeInstance, setRealtimeInstance] = useState<any>(null)
 
   const instance = realtimeInstance || initialInstance
-
-  useEffect(() => {
-    let interval: any
-    if (initialInstance?.id) {
-      interval = setInterval(async () => {
-        try {
-          const record = await pb.collection('whatsapp_instances').getOne(initialInstance.id)
-          setRealtimeInstance(record)
-        } catch {
-          /* intentionally ignored */
-        }
-      }, 3000)
-    }
-    return () => {
-      if (interval) clearInterval(interval)
-    }
-  }, [initialInstance?.id])
-
   const isImportingHistory = instance?.is_importing_history === true
+
   const [showArchived, setShowArchived] = useState(false)
+  const [activeChatId, setActiveChatId] = useState<string | null>(null)
+  const [highlightMsgId, setHighlightMsgId] = useState<string | null>(null)
+
+  const [isDiagnosing, setIsDiagnosing] = useState(false)
+  const [isTimeout, setIsTimeout] = useState(false)
+  const [isReimportConfirmOpen, setIsReimportConfirmOpen] = useState(false)
+  const [isReimporting, setIsReimporting] = useState(false)
+  const [reimportPeriod, setReimportPeriod] = useState<SyncPeriod>(7)
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false)
+  const [isResetting, setIsResetting] = useState(false)
+  const [resetConfirmText, setResetConfirmText] = useState('')
+  const [diagnosticResult, setDiagnosticResult] = useState<any | null>(null)
 
   const {
     qrCodeBase64,
@@ -105,6 +104,46 @@ export default function Conversas() {
     showArchived,
   )
 
+  const { contacts: crmContacts } = useCrmContatos(
+    instance?.status === 'connected' || rawState === 'connected'
+      ? instance?.instance_name
+      : undefined,
+  )
+
+  const activeConversation = React.useMemo(() => {
+    return conversations.find((c) => c.id === activeChatId) || null
+  }, [conversations, activeChatId])
+
+  useHistorySync(activeConversation)
+
+  const { messages: rawMessages = [] } = useMensagens(
+    instance?.status === 'connected' || rawState === 'connected'
+      ? instance?.instance_name
+      : undefined,
+    activeConversation?.remote_jid,
+    isImportingHistory,
+  )
+
+  const hadQrcodeStateRef = useRef(false)
+
+  // Polling para a instância
+  useEffect(() => {
+    let interval: any
+    if (initialInstance?.id) {
+      interval = setInterval(async () => {
+        try {
+          const record = await pb.collection('whatsapp_instances').getOne(initialInstance.id)
+          setRealtimeInstance(record)
+        } catch {
+          // ignore
+        }
+      }, 3000)
+    }
+    return () => {
+      if (interval) clearInterval(interval)
+    }
+  }, [initialInstance?.id])
+
   useEffect(() => {
     let interval: any
     if (instance?.instance_name) {
@@ -116,51 +155,14 @@ export default function Conversas() {
       if (interval) clearInterval(interval)
     }
   }, [instance?.instance_name, reloadChats])
-  const [activeChatId, setActiveChatId] = useState<string | null>(null)
 
-  // Contatos do CRM da instância ativa: quando uma conversa tem um contato
-  // no CRM, o nome salvo no CRM tem prioridade sobre o nome do WhatsApp
-  // (tanto na lista quanto no cabeçalho da conversa).
-  const { contacts: crmContacts } = useCrmContatos(
-    instance?.status === 'connected' || rawState === 'connected'
-      ? instance?.instance_name
-      : undefined,
-  )
-  const crmNameByJid = React.useMemo(() => {
-    const map = new Map<string, string>()
-    for (const c of crmContacts) {
-      if (!isInvalidContactName(c.contact_name)) {
-        map.set(c.jid, (c.contact_name as string).trim())
-      }
-    }
-    return map
-  }, [crmContacts])
-
-  // Rastreia se rawState passou por 'qrcode' nesta sessão.
-  const hadQrcodeStateRef = useRef(false)
   useEffect(() => {
     if (rawState === 'qrcode') {
       hadQrcodeStateRef.current = true
     } else if (rawState === null || rawState === 'disconnected') {
-      // Reset ao desconectar totalmente
       hadQrcodeStateRef.current = false
     }
   }, [rawState])
-
-  const [isDiagnosing, setIsDiagnosing] = useState(false)
-  const [isTimeout, setIsTimeout] = useState(false)
-  const [isReimportConfirmOpen, setIsReimportConfirmOpen] = useState(false)
-  const [isReimporting, setIsReimporting] = useState(false)
-  const [reimportPeriod, setReimportPeriod] = useState<SyncPeriod>(7)
-  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false)
-  const [isResetting, setIsResetting] = useState(false)
-  const [resetConfirmText, setResetConfirmText] = useState('')
-  const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const { signOut } = useAuth()
-  const { role } = useCurrentAccount()
-
-  const [highlightMsgId, setHighlightMsgId] = useState<string | null>(null)
 
   useEffect(() => {
     const chatParam = searchParams.get('chat')
@@ -189,7 +191,63 @@ export default function Conversas() {
     }
   }, [connectingSince])
 
-  const [diagnosticResult, setDiagnosticResult] = useState<any | null>(null)
+  useEffect(() => {
+    if (
+      !loadingInstance &&
+      (!instance || (instance.status !== 'connected' && rawState !== 'connected'))
+    ) {
+      if (!qrCodeBase64 && !isGenerating && pollErrors === 0) {
+        generateQrCode()
+      }
+    }
+  }, [instance, rawState, loadingInstance, qrCodeBase64, isGenerating, pollErrors, generateQrCode])
+
+  const { readyConversations, pendingCount } = React.useMemo(() => {
+    let pending = 0
+    const ready: typeof conversations = []
+    for (const c of conversations) {
+      const isReady = (c.last_message_timestamp ?? 0) > 0 && !!c.last_message
+      if (isReady) ready.push(c)
+      else pending++
+    }
+    return { readyConversations: ready, pendingCount: pending }
+  }, [conversations])
+
+  useEffect(() => {
+    if (!isMobile && !activeChatId && readyConversations.length > 0) {
+      setActiveChatId(readyConversations[0].id)
+    }
+  }, [isMobile, activeChatId, readyConversations])
+
+  const crmNameByJid = React.useMemo(() => {
+    const map = new Map<string, string>()
+    for (const c of crmContacts) {
+      if (!isInvalidContactName(c.contact_name)) {
+        map.set(c.jid, (c.contact_name as string).trim())
+      }
+    }
+    return map
+  }, [crmContacts])
+
+  const adaptedChats = React.useMemo(
+    () =>
+      conversationsToChats(readyConversations).map((chat) => {
+        const crmName = crmNameByJid.get(chat.remote_jid)
+        return crmName ? { ...chat, name: crmName } : chat
+      }),
+    [readyConversations, crmNameByJid],
+  )
+
+  const activeChatWithMessages = React.useMemo(() => {
+    if (!activeConversation) return null
+    const baseChat = conversationsToChats([activeConversation])[0]
+    const crmName = crmNameByJid.get(baseChat.remote_jid)
+    return {
+      ...baseChat,
+      ...(crmName ? { name: crmName } : {}),
+      messages: whatsappMessagesToMessages(rawMessages),
+    }
+  }, [activeConversation, rawMessages, crmNameByJid])
 
   const handleDiagnose = async (instanceName: string) => {
     try {
@@ -253,68 +311,6 @@ export default function Conversas() {
 
     return 'error'
   }, [diagnosticResult])
-
-  useEffect(() => {
-    if (
-      !loadingInstance &&
-      (!instance || (instance.status !== 'connected' && rawState !== 'connected'))
-    ) {
-      if (!qrCodeBase64 && !isGenerating && pollErrors === 0) {
-        generateQrCode()
-      }
-    }
-  }, [instance, rawState, loadingInstance, qrCodeBase64, isGenerating, pollErrors, generateQrCode])
-
-  const activeConversation = React.useMemo(() => {
-    return conversations.find((c) => c.id === activeChatId) || null
-  }, [conversations, activeChatId])
-
-  useHistorySync(activeConversation)
-
-  const { messages: rawMessages = [] } = useMensagens(
-    instance?.status === 'connected' || rawState === 'connected'
-      ? instance?.instance_name
-      : undefined,
-    activeConversation?.remote_jid,
-    isImportingHistory,
-  )
-
-  const { readyConversations, pendingCount } = React.useMemo(() => {
-    let pending = 0
-    const ready: typeof conversations = []
-    for (const c of conversations) {
-      const isReady = (c.last_message_timestamp ?? 0) > 0 && !!c.last_message
-      if (isReady) ready.push(c)
-      else pending++
-    }
-    return { readyConversations: ready, pendingCount: pending }
-  }, [conversations])
-
-  const adaptedChats = React.useMemo(
-    () =>
-      conversationsToChats(readyConversations).map((chat) => {
-        const crmName = crmNameByJid.get(chat.remote_jid)
-        return crmName ? { ...chat, name: crmName } : chat
-      }),
-    [readyConversations, crmNameByJid],
-  )
-
-  const activeChatWithMessages = React.useMemo(() => {
-    if (!activeConversation) return null
-    const baseChat = conversationsToChats([activeConversation])[0]
-    const crmName = crmNameByJid.get(baseChat.remote_jid)
-    return {
-      ...baseChat,
-      ...(crmName ? { name: crmName } : {}),
-      messages: whatsappMessagesToMessages(rawMessages),
-    }
-  }, [activeConversation, rawMessages, crmNameByJid])
-
-  useEffect(() => {
-    if (!isMobile && !activeChatId && readyConversations.length > 0) {
-      setActiveChatId(readyConversations[0].id)
-    }
-  }, [isMobile, activeChatId, readyConversations])
 
   const handleSelectChat = (id: string) => {
     setActiveChatId(id)
@@ -399,11 +395,6 @@ export default function Conversas() {
   }
 
   const isConnected = instance?.status === 'connected' || rawState === 'connected'
-
-  // isConnecting só é verdadeiro se rawState JÁ passou por 'qrcode' nesta
-  // sessão — garante que o boot noise da Evolution não oculte a tela de QR prematuramente.
-  // Se 'rawState' for 'creating' (o mapeamento interno de connecting) mas já tivemos um qrcode,
-  // significa que o usuário escaneou o QR e está no processo de conexão final.
   const isConnecting = !isConnected && rawState === 'creating' && hadQrcodeStateRef.current
 
   if (!instance || (!isConnected && !isConnecting)) {
