@@ -142,32 +142,26 @@ export function useInstanciaAtiva() {
     return () => abortRef.current?.abort()
   }, [load])
 
-  // Realtime: patcheia o instance ativo direto do evento. Se não bate com o
-  // user logado ou se o evento é de outra instância (não a ativa), ignora.
-  // Edge: se o evento cria uma instância NOVA conectada e o user não tinha
-  // nenhuma ativa antes, adotamos a nova.
-  useRealtime<WhatsappInstance>(
-    'whatsapp_instances',
-    (e) => {
-      if (!user || !accountId || !e.record) return
-      if (e.record.account_id !== accountId) return
-      if (e.action === 'delete') {
-        setInstance((prev) => (prev?.id === e.record.id ? null : prev))
-        return
+  // Polling for the active instance to avoid Realtime/SSE protocol collisions
+  useEffect(() => {
+    if (!user || !accountId) return
+
+    // Poll every 5 seconds to sync status, especially when creating or qrcode
+    const interval = setInterval(async () => {
+      try {
+        const records = await pb.collection('whatsapp_instances').getFullList<WhatsappInstance>({
+          filter: `account_id = "${accountId}"`,
+          sort: '-created',
+        })
+        const connected = records.find((r) => r.status === 'connected')
+        setInstance(connected || records[0] || null)
+      } catch (e) {
+        // silently ignore polling errors
       }
-      setInstance((prev) => {
-        // Mesma instância: aplica update direto.
-        if (prev?.id === e.record.id) return e.record
-        // Nenhuma ativa OU a ativa não está conectada: prefere a que veio se
-        // ela está conectada.
-        if (!prev || prev.status !== 'connected') {
-          if (e.record.status === 'connected') return e.record
-        }
-        return prev
-      })
-    },
-    !!user && !!accountId,
-  )
+    }, 5000)
+
+    return () => clearInterval(interval)
+  }, [user, accountId])
 
   return { instance, loading, reload: load }
 }

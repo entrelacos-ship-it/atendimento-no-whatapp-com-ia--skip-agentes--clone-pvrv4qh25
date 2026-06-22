@@ -60,10 +60,8 @@ export default function Conversas() {
   const { signOut } = useAuth()
   const { role } = useCurrentAccount()
 
-  const { instance: initialInstance, loading: loadingInstance } = useInstanciaAtiva()
-  const [realtimeInstance, setRealtimeInstance] = useState<any>(null)
+  const { instance, loading: loadingInstance } = useInstanciaAtiva()
 
-  const instance = realtimeInstance || initialInstance
   const isImportingHistory = instance?.is_importing_history === true
 
   const [showArchived, setShowArchived] = useState(false)
@@ -125,24 +123,6 @@ export default function Conversas() {
   )
 
   const hadQrcodeStateRef = useRef(false)
-
-  // Polling para a instância
-  useEffect(() => {
-    let interval: any
-    if (initialInstance?.id) {
-      interval = setInterval(async () => {
-        try {
-          const record = await pb.collection('whatsapp_instances').getOne(initialInstance.id)
-          setRealtimeInstance(record)
-        } catch {
-          // ignore
-        }
-      }, 3000)
-    }
-    return () => {
-      if (interval) clearInterval(interval)
-    }
-  }, [initialInstance?.id])
 
   useEffect(() => {
     let interval: any
@@ -424,6 +404,9 @@ export default function Conversas() {
         pollErrors={pollErrors}
         rawState={rawState}
         onRetry={generateQrCode}
+        onDisconnect={
+          instance?.instance_name ? () => disconnect(instance.instance_name) : undefined
+        }
         errorMessage={connectionError}
       />
     )

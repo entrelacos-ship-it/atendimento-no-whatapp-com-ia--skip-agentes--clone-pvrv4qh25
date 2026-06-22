@@ -88,7 +88,7 @@ export function useQrConnection(
         } catch (error) {
           // ignore or handle lightly
         }
-      }, 3000)
+      }, 5000)
     }
     return () => {
       if (interval) clearInterval(interval)

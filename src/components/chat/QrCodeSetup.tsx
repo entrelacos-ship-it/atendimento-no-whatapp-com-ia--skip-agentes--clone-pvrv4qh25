@@ -8,6 +8,7 @@ interface QrCodeSetupProps {
   pollErrors: number
   rawState: string | null
   onRetry: () => void
+  onDisconnect?: () => void
   errorMessage?: string | null
 }
 
@@ -17,6 +18,7 @@ export function QrCodeSetup({
   pollErrors,
   rawState,
   onRetry,
+  onDisconnect,
   errorMessage,
 }: QrCodeSetupProps) {
   const hasError = pollErrors > 0 || errorMessage
@@ -47,10 +49,21 @@ export function QrCodeSetup({
             <p className="text-destructive font-medium text-sm text-balance px-4">
               {errorMessage || 'Conexão instável. Não foi possível gerar o QR Code.'}
             </p>
-            <Button onClick={onRetry} variant="outline" className="mt-4 rounded-xl">
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Tentar novamente
-            </Button>
+            <div className="flex flex-col gap-2 mt-4 w-full px-8">
+              <Button onClick={onRetry} variant="default" className="rounded-xl w-full">
+                <RefreshCw className="w-4 h-4 mr-2" />
+                Tentar novamente
+              </Button>
+              {onDisconnect && (
+                <Button
+                  onClick={onDisconnect}
+                  variant="outline"
+                  className="rounded-xl w-full border-destructive/30 text-destructive hover:bg-destructive/10"
+                >
+                  Desconectar Instância
+                </Button>
+              )}
+            </div>
           </div>
         ) : qrCodeBase64 ? (
           <div className="flex flex-col items-center space-y-6 w-full">
@@ -77,6 +90,16 @@ export function QrCodeSetup({
                 4. Aponte a câmera para esta tela
               </p>
             </div>
+
+            {onDisconnect && (
+              <Button
+                onClick={onDisconnect}
+                variant="ghost"
+                className="text-muted-foreground hover:text-foreground"
+              >
+                Cancelar conexão
+              </Button>
+            )}
           </div>
         ) : (
           <div className="flex flex-col items-center space-y-4">
@@ -85,10 +108,17 @@ export function QrCodeSetup({
                 ? 'Inicializando conexão no servidor...'
                 : 'Aguardando inicialização da sessão...'}
             </p>
-            <Button onClick={onRetry} variant="default" className="mt-2 rounded-xl">
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Gerar QR Code
-            </Button>
+            <div className="flex flex-col gap-2 mt-2 w-full px-8">
+              <Button onClick={onRetry} variant="default" className="rounded-xl w-full">
+                <RefreshCw className="w-4 h-4 mr-2" />
+                Gerar QR Code
+              </Button>
+              {onDisconnect && (
+                <Button onClick={onDisconnect} variant="outline" className="rounded-xl w-full">
+                  Resetar Conexão
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </div>

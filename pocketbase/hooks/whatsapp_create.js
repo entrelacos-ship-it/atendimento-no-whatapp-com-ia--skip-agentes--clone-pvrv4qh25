@@ -112,21 +112,26 @@ routerAdd(
         }
       : undefined
 
-    let res = $http.send({
-      url: apiUrl + '/instance/create',
-      method: 'POST',
-      headers: headers,
-      body: JSON.stringify({
-        instanceName: instanceName,
-        qrcode: true,
-        integration: 'WHATSAPP-BAILEYS',
-        reject_call: true,
-        alwaysOnline: true,
-        syncFullHistory: true,
-        webhook: webhookConfig,
-      }),
-      timeout: 15,
-    })
+    let res = null
+    try {
+      res = $http.send({
+        url: apiUrl + '/instance/create',
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify({
+          instanceName: instanceName,
+          qrcode: true,
+          integration: 'WHATSAPP-BAILEYS',
+          reject_call: true,
+          alwaysOnline: true,
+          syncFullHistory: true,
+          webhook: webhookConfig,
+        }),
+        timeout: 15,
+      })
+    } catch (err) {
+      return e.badRequestError('Erro de rede ao criar instância na Evolution API: ' + String(err))
+    }
 
     function extractQr(json) {
       if (!json) return ''
@@ -156,12 +161,16 @@ routerAdd(
     }
 
     if (isAlreadyExists) {
-      res = $http.send({
-        url: apiUrl + '/instance/connect/' + instanceName,
-        method: 'GET',
-        headers: headers,
-        timeout: 15,
-      })
+      try {
+        res = $http.send({
+          url: apiUrl + '/instance/connect/' + instanceName,
+          method: 'GET',
+          headers: headers,
+          timeout: 15,
+        })
+      } catch (err) {
+        return e.badRequestError('Erro de rede ao reconectar instância: ' + String(err))
+      }
     }
 
     let qrcodeBase64 = extractQr(res.json)
@@ -169,15 +178,19 @@ routerAdd(
     // Fallback Connection Call: If the initial creation response does not contain QR data,
     // the hook must immediately call GET /instance/connect/{instanceName}
     if (!qrcodeBase64 && res.statusCode >= 200 && res.statusCode < 300 && !isAlreadyExists) {
-      const connectRes = $http.send({
-        url: apiUrl + '/instance/connect/' + instanceName,
-        method: 'GET',
-        headers: headers,
-        timeout: 15,
-      })
-      if (connectRes.statusCode >= 200 && connectRes.statusCode < 300) {
-        qrcodeBase64 = extractQr(connectRes.json)
-        res = connectRes // Usa a resposta do connect para os outros campos
+      try {
+        const connectRes = $http.send({
+          url: apiUrl + '/instance/connect/' + instanceName,
+          method: 'GET',
+          headers: headers,
+          timeout: 15,
+        })
+        if (connectRes.statusCode >= 200 && connectRes.statusCode < 300) {
+          qrcodeBase64 = extractQr(connectRes.json)
+          res = connectRes // Usa a resposta do connect para os outros campos
+        }
+      } catch (err) {
+        // Ignora erro no fallback e usa a resposta original
       }
     }
 
@@ -229,7 +242,7 @@ routerAdd(
       }
 
       if (!errorMsg) {
-        errorMsg = 'Erro ao comunicar com o servidor. Verifique se a instância já existe.'
+        errorMsg = `A API Evolution retornou o erro ${res.statusCode}. Verifique se a instância já existe ou os dados da conexão.`
       }
 
       return e.badRequestError(errorMsg)
