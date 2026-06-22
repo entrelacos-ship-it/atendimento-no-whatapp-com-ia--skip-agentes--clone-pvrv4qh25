@@ -52,7 +52,7 @@ import { useAuth } from '@/hooks/use-auth'
 import { useCurrentAccount } from '@/hooks/use-current-account'
 import { useHistorySync } from '@/hooks/use-history-sync'
 import { useCrmContatos } from '@/hooks/use-crm'
-import { useRealtime } from '@/hooks/use-realtime'
+import pb from '@/lib/pocketbase/client'
 
 export default function Conversas() {
   const isMobile = useIsMobile()
@@ -61,15 +61,22 @@ export default function Conversas() {
 
   const instance = realtimeInstance || initialInstance
 
-  useRealtime(
-    'whatsapp_instances',
-    (e) => {
-      if (e.action === 'update' && initialInstance && e.record.id === initialInstance.id) {
-        setRealtimeInstance(e.record)
-      }
-    },
-    !!initialInstance,
-  )
+  useEffect(() => {
+    let interval: any
+    if (initialInstance?.id) {
+      interval = setInterval(async () => {
+        try {
+          const record = await pb.collection('whatsapp_instances').getOne(initialInstance.id)
+          setRealtimeInstance(record)
+        } catch {
+          /* intentionally ignored */
+        }
+      }, 3000)
+    }
+    return () => {
+      if (interval) clearInterval(interval)
+    }
+  }, [initialInstance?.id])
 
   const isImportingHistory = instance?.is_importing_history === true
   const [showArchived, setShowArchived] = useState(false)
@@ -97,6 +104,18 @@ export default function Conversas() {
     isImportingHistory,
     showArchived,
   )
+
+  useEffect(() => {
+    let interval: any
+    if (instance?.instance_name) {
+      interval = setInterval(() => {
+        reloadChats()
+      }, 3000)
+    }
+    return () => {
+      if (interval) clearInterval(interval)
+    }
+  }, [instance?.instance_name, reloadChats])
   const [activeChatId, setActiveChatId] = useState<string | null>(null)
 
   // Contatos do CRM da instância ativa: quando uma conversa tem um contato

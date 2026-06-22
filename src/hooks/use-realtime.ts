@@ -23,6 +23,9 @@ export function useRealtime<TRecord extends RecordModel = RecordModel>(
 
   useEffect(() => {
     if (!enabled) return
+    if (collectionName === 'conversations' || collectionName === 'whatsapp_instances') {
+      return
+    }
 
     let unsubscribeFn: (() => Promise<void>) | undefined
     let cancelled = false

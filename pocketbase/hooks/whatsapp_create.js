@@ -141,12 +141,16 @@ routerAdd(
     // Se já existe na Evolution API, faz o fallback para o connect
     let isAlreadyExists = false
     if (res.statusCode >= 400) {
-      const msg = res.json?.message || res.json?.error || ''
-      if (typeof msg === 'string' && msg.toLowerCase().includes('already exists')) {
+      let rawMsg = res.json?.message || res.json?.error || ''
+      let msg = Array.isArray(rawMsg)
+        ? rawMsg.join(' ')
+        : typeof rawMsg === 'string'
+          ? rawMsg
+          : JSON.stringify(rawMsg)
+
+      if (msg.toLowerCase().includes('already exists') || msg.toLowerCase().includes('já existe')) {
         isAlreadyExists = true
       } else if (res.statusCode === 403 || res.statusCode === 409) {
-        isAlreadyExists = true
-      } else if (res.statusCode === 400 && typeof msg === 'string' && msg.includes('já existe')) {
         isAlreadyExists = true
       }
     }
@@ -206,11 +210,17 @@ routerAdd(
     } else {
       let errorMsg = 'Erro ao comunicar com o servidor. Verifique se a instância já existe.'
       if (res.json && res.json.message) {
-        errorMsg =
-          typeof res.json.message === 'string' ? res.json.message : JSON.stringify(res.json.message)
+        errorMsg = Array.isArray(res.json.message)
+          ? res.json.message.join(' ')
+          : typeof res.json.message === 'string'
+            ? res.json.message
+            : JSON.stringify(res.json.message)
       } else if (res.json && res.json.error) {
-        errorMsg =
-          typeof res.json.error === 'string' ? res.json.error : JSON.stringify(res.json.error)
+        errorMsg = Array.isArray(res.json.error)
+          ? res.json.error.join(' ')
+          : typeof res.json.error === 'string'
+            ? res.json.error
+            : JSON.stringify(res.json.error)
       }
       return e.badRequestError(errorMsg)
     }
